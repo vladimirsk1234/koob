@@ -134,7 +134,7 @@ const TIPS = {
   subtract: ['Subtract', '−', 'Tap the first number, then the number you take away.'],
   multiply: ['Multiply', '×', 'Tap two tiles whose product is the middle number.'],
   divide: ['Divide', '÷', 'Tap the big number first, then the number you divide by.'],
-  lock: ['Resting tiles', '2', 'Used tiles turn grey and come back after a few moves.'],
+  lock: ['Resting tiles', '••', 'Used tiles go dark. Each dot is one more correct answer to wait.'],
   time: ['Extra time', '+5', 'A clock tile adds a few seconds when you use it in a pair.'],
   freeze: ['Freeze', '❄', 'A snowflake tile pauses the clock for a few seconds.'],
   star: ['Double star', '★', 'A star tile doubles your next three answers.'],
@@ -256,7 +256,7 @@ function renderFaces() {
       const selected = f === game.faceIndex && game.selected === i;
       const hinted = f === game.faceIndex && game.hinted === i;
       child.querySelector('.num').textContent = tile.value;
-      child.querySelector('.lock-count').textContent = locked ? String(left) : '';
+      child.querySelector('.lock-count').textContent = locked ? '•'.repeat(left) : '';
       child.classList.toggle('locked', locked);
       child.classList.toggle('selected', selected && !locked);
       const showSpecial = Boolean(tile.special && !locked && tile.special !== veiledSpecial);

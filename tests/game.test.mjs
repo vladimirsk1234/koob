@@ -58,7 +58,7 @@ test('exact arithmetic and order matter', () => {
 });
 
 test('kid stages, caps, rings, and phone board limits live in config', () => {
-  assert.equal(CONFIG.version, '0.6.3');
+  assert.equal(CONFIG.version, '0.6.4');
   assert.equal(CONFIG.mulDivTargetEvery, 1);
   assert.equal(CONFIG.mulDivTargetCap, 50);
   assert.equal(CONFIG.earlyCap, 99);

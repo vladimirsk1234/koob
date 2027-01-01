@@ -143,7 +143,6 @@ body.zen .timer-track { opacity: 0.35; }
 body.zen #timer { font-size: 22px; color: var(--muted); }
 body[data-size="5"] { --grid: 5; }
 body[data-size="7"] { --grid: 7; }
-body[data-size="7"] .tilt { transform: rotateX(-6deg) rotateY(6deg); }
 body[data-size="7"] .tile .num { font-size: clamp(16px, calc(var(--cube-size) * 0.062), 26px); }
 body[data-size="7"] .target .goal { font-size: clamp(18px, calc(var(--cube-size) * 0.07), 30px); }
 body.frozen .timer-track i { background: #7eb6d9; }
@@ -274,7 +273,6 @@ body.css-cube #gl { display: none; }
 body.css-cube .perspective, body.css-cube .cube-shadow { visibility: visible; pointer-events: auto; }
 body.css-cube .cube-shadow { pointer-events: none; }
 .tilt, .cube { width: 100%; height: 100%; position: absolute; transform-style: preserve-3d; }
-.tilt { transform: rotateX(-6deg) rotateY(6deg); }
 .cube { transform: rotateY(0deg); }
 body.intro-spin .face .tile,
 body.intro-spin .face .target .goal,
@@ -423,9 +421,10 @@ body.tiles-in .face.is-active .target {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  font-size: 12px;
+  font-size: 18px;
+  letter-spacing: 2px;
   color: #efe6d8;
-  opacity: 0.7;
+  opacity: 0.8;
 }
 .tile .lock-icon {
   position: absolute;
@@ -480,23 +479,19 @@ body.tiles-in .face.is-active .target {
 .target {
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #fffdf4, #ffe7a3 62%, #f0c36a);
-  box-shadow: 0 0 0 3px var(--face-edge), 0 0 16px color-mix(in srgb, var(--face-edge), white 25%), 0 4px 10px #6d625228;
+  box-shadow: inset 0 0 0 3px var(--face-edge);
   color: var(--digit);
   z-index: 1;
 }
-.target .op {
-  position: absolute;
-  top: 8%;
-  font-size: clamp(16px, calc(var(--cube-size) * 0.058), 24px);
-  color: var(--face-edge);
-  font-weight: 800;
-}
+.target .op { display: none; }
 .target .goal {
-  font-size: clamp(24px, calc(var(--cube-size) * 0.1), 40px);
+  font-size: clamp(22px, calc(var(--cube-size) * 0.092), 36px);
   font-weight: 800;
-  transform: translateY(6px);
 }
-.target.goal-pop { animation: goal-pop 320ms cubic-bezier(.2,1.3,.3,1) both; }
+.target.goal-pop { animation: goal-dip 320ms ease both; }
+@keyframes goal-dip {
+  50% { transform: scale(0.8); }
+}
 @keyframes goal-pop {
   0% { transform: scale(0.82) rotateY(50deg); }
   55% { transform: scale(1.12) rotateY(0deg); }
