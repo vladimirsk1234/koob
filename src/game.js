@@ -504,6 +504,7 @@ export class KoobGame {
     const previous = this.faceIndex;
     const next = Math.max(0, this.availableFaces - 1);
     this.faceIndex = next;
+    this.hinted = null;
     this.remaining = roundLength(this.rng, next, this.correct);
     this.syncRules();
     const reopened = this.reopenFace(next);
@@ -618,7 +619,6 @@ export class KoobGame {
       return { type: 'deselect' };
     }
     if (this.selected === null) {
-      if (this.hinted !== null && this.hinted !== index) this.hinted = null;
       this.selected = index;
       return { type: 'select', index };
     }
@@ -628,7 +628,6 @@ export class KoobGame {
     const a = face.tiles[first].value;
     const b = face.tiles[second].value;
     this.selected = null;
-    this.hinted = null;
     const result = answer(face.op, a, b);
     const expression = { a, b, op: face.op, target: face.target, result };
 
@@ -650,6 +649,7 @@ export class KoobGame {
       this.syncRules();
       ensureSolvable(face, this.correct, this.rng);
       const retreat = this.retreatIfLocked();
+      this.pruneHint();
       return {
         type: 'wrong',
         turn: retreat,
@@ -660,6 +660,7 @@ export class KoobGame {
       };
     }
 
+    this.hinted = null;
     const n = this.correct;
     const combo = this.playSeconds - this.lastCorrectAt <= CONFIG.comboWindowSeconds;
     this.correct += 1;
@@ -757,6 +758,7 @@ export class KoobGame {
     }
     this.lastAvailable = count;
     this.faceIndex = next;
+    this.hinted = null;
     this.round += 1;
     this.remaining = roundLength(this.rng, next, this.correct);
     this.syncRules();
@@ -778,7 +780,18 @@ export class KoobGame {
   }
 
   repair() {
-    return ensureSolvable(this.face, this.correct, this.rng);
+    const changed = ensureSolvable(this.face, this.correct, this.rng);
+    this.pruneHint();
+    return changed;
+  }
+
+  // Drop a hint whose two tiles no longer make the target.
+  pruneHint() {
+    if (!this.hinted) return;
+    const face = this.face;
+    const [a, b] = this.hinted.map(i => face.tiles[i]);
+    const solves = usable(a, this.correct) && usable(b, this.correct) && answer(face.op, a.value, b.value) === face.target;
+    if (!solves) this.hinted = null;
   }
 
   hint() {
@@ -787,8 +800,8 @@ export class KoobGame {
     if (!pair) return { type: 'blocked' };
     this.hints -= 1;
     this.selected = null;
-    this.hinted = pair[0];
-    return { type: 'hint', index: pair[0], remaining: this.hints };
+    this.hinted = [pair[0], pair[1]];
+    return { type: 'hint', indices: [...this.hinted], remaining: this.hints };
   }
 
   tick(seconds, { paused = false } = {}) {

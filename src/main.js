@@ -254,7 +254,7 @@ function renderFaces() {
       const locked = tile.lockUntil > game.correct;
       const left = Math.max(0, tile.lockUntil - game.correct);
       const selected = f === game.faceIndex && game.selected === i;
-      const hinted = f === game.faceIndex && game.hinted === i;
+      const hinted = f === game.faceIndex && Boolean(game.hinted?.includes(i));
       child.querySelector('.num').textContent = tile.value;
       child.querySelector('.lock-count').textContent = locked ? '•'.repeat(left) : '';
       child.classList.toggle('locked', locked);
@@ -513,6 +513,7 @@ function startCoach() {
   $('coach-hand').removeAttribute('hidden');
   $('coach-caption').textContent = 'Tap the two glowing tiles that make ' + game.face.target + '.';
   renderFaces();
+  renderHUD();
   loopCoachHand(0);
   ads.gameplayStop();
 }

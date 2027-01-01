@@ -31,6 +31,8 @@ const TILE_COLOR = ['#f4fff6', '#f3f8ff', '#fff8f1', '#faf6ff'];
 const INK = ['#145c34', '#164a86', '#8a4b10', '#4e2d7a'];
 const SOCKET = ['#143824', '#12304f', '#5c320e', '#2c1848'];
 const SOCKET_INK = '#f4efe6';
+const HINT_COLOR = '#ffd75e';
+const HINT_PULSE_MS = 2400;
 const SPECIAL = { time: '⏱', freeze: '❄', star: '★', burst: '✹' };
 
 const FACE_ROT = [
@@ -418,7 +420,7 @@ export function createCubeView(canvas, options = {}) {
         if (absent) continue;
         const locked = Boolean(record && record.lockUntil > game.correct);
         const selected = f === game.faceIndex && game.selected === i;
-        const hinted = f === game.faceIndex && game.hinted === i;
+        const hinted = !locked && f === game.faceIndex && Boolean(game.hinted?.includes(i));
         const coached = Boolean(coachPair && f === displayed && coachPair.includes(i));
         const showSpecial = Boolean(record && record.special && !locked && record.special !== veiledSpecial);
         let color = TILE_COLOR[f];
@@ -439,15 +441,18 @@ export function createCubeView(canvas, options = {}) {
           if (showSpecial) sub = SPECIAL[record.special] || '';
           if (coached) color = '#ffe08a';
           else if (selected) color = '#e7f6ea';
+          else if (hinted) color = HINT_COLOR;
         }
         const wasLocked = tile.userData.locked;
         tile.material.color.set(color);
         tile.material.roughness = isCenter ? 0.18 : locked ? 0.92 : selected ? 0.22 : 0.34;
-        tile.material.emissive.set(isCenter || selected || hinted || coached ? FACE_COLOR[f] : '#000000');
+        tile.material.emissive.set(isCenter || selected || coached ? FACE_COLOR[f] : '#000000');
         tile.userData.coached = coached;
+        if (hinted && !tile.userData.hinted) tile.userData.hintStart = performance.now();
+        tile.userData.hinted = hinted;
         tile.userData.selected = selected && !locked;
-        tile.material.emissiveIntensity = isCenter ? 0.22 : coached ? 0.85 : selected ? 0.72 : hinted ? 0.32 : 0;
-        tile.userData.ring.material.opacity = isCenter ? 0.95 : selected && !locked ? 0.95 : 0;
+        tile.material.emissiveIntensity = isCenter ? 0.22 : coached ? 0.85 : selected ? 0.72 : 0;
+        tile.userData.ring.material.opacity = isCenter ? 0.95 : (selected && !locked) || hinted ? 0.95 : 0;
         tile.userData.ring.material.color.set(FACE_COLOR[f]);
         tile.userData.text = locked ? '' : text;
         tile.userData.count = locked ? sub : '';
@@ -567,6 +572,9 @@ export function createCubeView(canvas, options = {}) {
           tile.material.emissiveIntensity = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(now / 160));
           moving = true;
         }
+        // A new hint pulses briefly, then stays lit without redrawing.
+        const hintPulse = u.hinted && !u.selected && !reduced && now - u.hintStart < HINT_PULSE_MS;
+        if (hintPulse) moving = true;
         if (u.medallion && u.goalPop < 1) {
           const local = Math.min(1, (now - u.goalStart) / 320);
           u.goalPop = local;
@@ -575,7 +583,7 @@ export function createCubeView(canvas, options = {}) {
         if (tile.visible) {
           const wobble = u.shake > 0 ? Math.sin(u.shake * 40) * 0.03 : 0;
           const pop = introHide || !tilesVisible ? 0 : u.pop;
-          const pulse = u.coached ? 1 + 0.06 * (0.5 + 0.5 * Math.sin(now / 160)) : 1;
+          const pulse = u.coached || hintPulse ? 1 + 0.06 * (0.5 + 0.5 * Math.sin(now / 160)) : 1;
           const squash = 1 - u.press * 0.08;
           const rise = u.locked ? 1 : (u.rise || 1);
           const held = u.selected && !u.locked ? 0.96 : 1;
@@ -593,7 +601,7 @@ export function createCubeView(canvas, options = {}) {
               u.locked ? 0.08 : 0.28
             );
             tile.position.z = (u.locked ? 0.868 : 0.91) - u.press * 0.028;
-            u.ring.visible = Boolean(u.selected);
+            u.ring.visible = Boolean(u.selected || u.hinted);
           }
           tile.position.x = tile.userData.baseX + wobble;
           u.label.visible = !introHide && tilesVisible && u.pop > 0.55;

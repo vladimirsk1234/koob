@@ -394,17 +394,13 @@ body.tiles-in .face.is-active .target {
   box-shadow: 0 0 0 3px var(--face-edge), 0 0 14px color-mix(in srgb, var(--face-edge), white 20%), 0 1px 2px #6d625214;
 }
 .tile.selected .num { transform: scale(1.12); }
-.tile.hinted { box-shadow: 0 0 0 2.5px var(--face-edge), 0 3px 0 #00000014; }
-.tile.hinted::after {
-  content: "";
-  position: absolute;
-  top: 5px;
-  left: 50%;
-  width: 5px;
-  height: 5px;
-  margin-left: -2.5px;
-  border-radius: 50%;
-  background: var(--face-edge);
+.tile.hinted:not(.selected) {
+  background: #ffd75e;
+  box-shadow: 0 0 0 3px var(--face-edge), 0 0 14px 4px #e0a52088;
+}
+.tile.hinted:not(.selected):not(.shake):not(.pop) { animation: hint-pulse 800ms ease-in-out 3; }
+@keyframes hint-pulse {
+  50% { transform: scale(1.08); }
 }
 .tile.locked, .tile.locked:active {
   background: color-mix(in srgb, var(--face-edge), #1a1814 62%);
@@ -919,7 +915,7 @@ body.rules-open .hud { visibility: hidden; }
   .cartoon-pair .tap-a, .cartoon-pair .tap-b, .cartoon-pair .hand, .cartoon-pair .mini-bonus,
   .cartoon-lock .used, .cartoon-lock .wrong, .cartoon-lock .fresh, .cartoon-lock .hand, .cartoon-lock .mini-penalty,
   .mini-cube, .mini-side, .mini-timer i, .cartoon-turn .hand, .cartoon-turn .mini-best,
-  .coach-hand, .tip-art, .tile.coached, .menu-panel, body.tiles-in .face.is-active .tile, body.tiles-in .face.is-active .target,
+  .coach-hand, .tip-art, .tile.coached, .tile.hinted:not(.selected):not(.shake):not(.pop), .menu-panel, body.tiles-in .face.is-active .tile, body.tiles-in .face.is-active .target,
   body.shake, body.time-low .timer-track, .combo-pop.show, .target.goal-pop, .goal-banner.goal-pop { animation: none; }
   body.intro-spin .face .tile,
   body.intro-spin .face .target .goal,

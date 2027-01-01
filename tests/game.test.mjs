@@ -58,7 +58,7 @@ test('exact arithmetic and order matter', () => {
 });
 
 test('kid stages, caps, rings, and phone board limits live in config', () => {
-  assert.equal(CONFIG.version, '0.6.4');
+  assert.equal(CONFIG.version, '0.6.5');
   assert.equal(CONFIG.mulDivTargetEvery, 1);
   assert.equal(CONFIG.mulDivTargetCap, 50);
   assert.equal(CONFIG.earlyCap, 99);
@@ -448,4 +448,30 @@ test('locked tiles count down and seeded runs stay solvable', () => {
       solve(run);
     }
   }
+});
+
+test('a hint marks both tiles of a pair and stays until they are answered', () => {
+  const g = new KoobGame({ rng: rng(7) });
+  const event = g.hint();
+  assert.equal(event.type, 'hint');
+  const [first, second] = g.hinted;
+  assert.equal(answer(g.face.op, g.face.tiles[first].value, g.face.tiles[second].value), g.face.target);
+  assert.equal(g.hints, CONFIG.hintsPerRun - 1);
+
+  const other = g.face.tiles.findIndex((tile, i) => tile && i !== first && i !== second);
+  g.choose(other);
+  g.choose(other);
+  assert.deepEqual(g.hinted, [first, second], 'another tile keeps the hint');
+  assert.equal(g.hint().type, 'blocked', 'a second press does not spend another hint');
+  assert.equal(g.hints, CONFIG.hintsPerRun - 1);
+
+  const wrong = g.face.tiles.findIndex((tile, i) => tile && i !== first && i !== second
+    && answer(g.face.op, g.face.tiles[other].value, tile.value) !== g.face.target && i !== other);
+  g.choose(other);
+  assert.equal(g.choose(wrong).type, 'wrong');
+  assert.deepEqual(g.hinted, [first, second], 'a wrong answer keeps the hint');
+
+  g.choose(first);
+  assert.equal(g.choose(second).type, 'correct');
+  assert.equal(g.hinted, null);
 });
