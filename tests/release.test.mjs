@@ -10,8 +10,14 @@ test('HTML and every browser runtime module use the same asset version', async (
   assert.ok(html.includes('KOOB v' + version));
   for (const path of ['style.css', 'koob.js']) assert.ok(html.includes('./src/' + path + '?v=' + version + '"'));
   const bundle = await read('src/koob.js');
-  assert.ok(bundle.includes('RoundedBoxGeometry') || bundle.length > 1000);
-  assert.ok(main.includes("from './cube3d.js'"));
+  assert.ok(bundle.length > 1000);
+  assert.ok(main.includes("from './layout.js'"));
+  const css = await read('src/style.css');
+  for (const weight of [600, 700, 800]) {
+    const font = 'fonts/inter-latin-' + weight + '-normal.woff2';
+    assert.ok(css.includes('./' + font));
+    assert.ok((await readFile(new URL('../src/' + font, import.meta.url))).length > 1000);
+  }
   assert.ok(html.includes('user-scalable=no'));
   assert.equal(html.includes('https://'), false);
 });
@@ -38,7 +44,8 @@ test('reactor, lives, and burnout language are gone from the playable shell', as
   assert.ok(html.includes('id="skip-intro"'));
   assert.ok(html.includes('id="mode-daily"'));
   assert.ok(html.includes('id="music-toggle"'));
-  assert.ok(html.includes('id="goal-banner"'));
+  assert.ok(html.includes('id="equation"'));
+  assert.equal(html.includes('id="goal-banner"'), false);
   assert.ok(html.includes('id="haptic-switch"'));
   assert.ok(html.includes('id="share"'));
   assert.ok(main.includes('navigator.share'));
@@ -48,13 +55,8 @@ test('reactor, lives, and burnout language are gone from the playable shell', as
   assert.ok(main.includes('showInterstitialAd'));
   assert.ok(main.includes('setTimeout(clockTick, 100)'));
   assert.ok(main.includes('playLoadIntro'));
-  assert.ok(html.includes('cube-sized'));
-  assert.ok(main.includes("classList.add('css-cube')"));
-  assert.ok(main.includes('view?.prepare()'));
+  assert.ok(main.includes("classList.add('laid-out')"));
   assert.equal(main.includes('requestAnimationFrame(tick)'), false);
   assert.equal(html.includes('See the four colors'), false);
-  const cube = await readFile(new URL('../src/cube3d.js', import.meta.url), 'utf8');
-  assert.equal(cube.includes('ShadowMaterial'), false);
-  assert.equal(cube.includes('contactShadow'), false);
   assert.equal(html.includes('cube-shadow'), false);
 });

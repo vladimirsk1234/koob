@@ -3,81 +3,76 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-  <meta name="theme-color" content="#f4efe6">
-  <meta name="description" content="Koob — a calm arithmetic puzzle on a rotating cube. Add, subtract, multiply, and divide to beat your best.">
-  <title>KOOB v0.6.5</title>
-  <link rel="stylesheet" href="./src/style.css?v=0.6.5">
-  <script>
-    (function () {
-      var vv = window.visualViewport;
-      var w = Math.round((vv && vv.width) || window.innerWidth || 390);
-      var h = Math.round((vv && vv.height) || window.innerHeight || 844);
-      var stageW = Math.max(160, w - 8);
-      var stageH = Math.max(160, h - 128);
-      var cube = Math.max(160, Math.floor(Math.min(stageW * 0.86, stageH * 0.92, 520)));
-      document.documentElement.style.setProperty('--cube-size', cube + 'px');
-      document.documentElement.classList.add('cube-sized');
-    })();
-  </script>
+  <meta name="theme-color" content="#f5f1ea" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#17161a" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Koob — a calm arithmetic puzzle on a turning cube. Add, subtract, multiply, and divide to beat your best.">
+  <title>KOOB v0.7.0</title>
+  <link rel="stylesheet" href="./src/style.css?v=0.7.0">
 </head>
 <body class="intro-spin">
+  <div id="safe-probe" class="safe-probe" aria-hidden="true"></div>
   <main class="shell">
     <header class="hud">
       <button id="menu-button" class="menu-button" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu">
         <span></span><span></span><span></span>
       </button>
-      <div class="stat">
-        <span>Score</span>
+      <div class="score-block">
         <strong id="score">0</strong>
+        <span id="score-note" aria-live="polite">first run</span>
       </div>
-      <div class="stat best">
+      <div class="best-box">
         <span>Best</span>
-        <strong id="best">0</strong>
+        <strong id="best">—</strong>
       </div>
     </header>
 
     <section class="timer-block" aria-label="Time remaining">
-      <div class="timer-row">
-        <strong id="timer">2:00</strong>
-        <span id="time-delta" class="time-delta" aria-live="polite"></span>
-      </div>
       <div class="timer-track" aria-hidden="true"><i id="timer-fill"></i></div>
+      <span id="time-delta" class="time-delta" aria-live="polite"></span>
+      <strong id="timer">2:00</strong>
     </section>
 
-    <p id="goal-banner" class="goal-banner" aria-live="polite">Make <b id="goal-banner-n">10</b> with <b id="goal-banner-op">+</b></p>
+    <p id="equation" class="equation" aria-live="polite">
+      <span class="eq-row">
+        <span id="eq-a" class="eq-box"></span>
+        <span id="eq-op" class="eq-sign">+</span>
+        <span id="eq-b" class="eq-box"></span>
+        <span id="eq-equals" class="eq-sign">=</span>
+        <span id="eq-target" class="eq-box eq-target"></span>
+      </span>
+      <span id="eq-message" class="eq-message" hidden></span>
+    </p>
 
-    <div class="play">
-    <section class="arena" aria-label="Rotating arithmetic cube">
-      <div class="stage" id="stage">
-        <canvas id="gl" aria-hidden="true"></canvas>
-        <div class="perspective" id="perspective">
-          <div class="tilt" id="tilt">
-            <div id="cube" class="cube">
-              <div class="face face-add" data-face="0"></div>
-              <div class="face face-subtract" data-face="1"></div>
-              <div class="face face-multiply" data-face="2"></div>
-              <div class="face face-divide" data-face="3"></div>
-              <div class="face face-top" aria-hidden="true"></div>
-              <div class="face face-bottom" aria-hidden="true"></div>
-            </div>
-          </div>
-        </div>
-        <canvas id="effects" aria-hidden="true"></canvas>
-        <div id="op-flash" class="op-flash" hidden>
-          <b id="op-flash-sign">+</b>
-          <span id="op-flash-word">Add</span>
-        </div>
-        <div id="celebration" class="celebration" hidden>
-          <span id="celebration-kicker">10 correct</span>
-          <strong id="celebration-mult">×2</strong>
+    <section class="board" id="stage" aria-label="Arithmetic cube">
+      <span class="edge-base" aria-hidden="true"></span>
+      <span class="edge-side" aria-hidden="true"></span>
+      <div class="perspective" id="perspective">
+        <div id="cube" class="cube resting">
+          <div class="face face-add" data-face="0"></div>
+          <div class="face face-subtract" data-face="1"></div>
+          <div class="face face-multiply" data-face="2"></div>
+          <div class="face face-divide" data-face="3"></div>
         </div>
       </div>
     </section>
-    <p class="equation" id="equation" aria-live="polite"></p>
-    <button id="hint" class="hint-button" type="button">Hint <b id="hint-count">2</b></button>
+
+    <section class="level" aria-label="Level">
+      <div class="level-row">
+        <strong id="level-name">Level 1</strong>
+        <span id="level-next"></span>
+      </div>
+      <div class="level-track" aria-hidden="true"><i id="level-fill"></i></div>
+    </section>
+
+    <div id="coach" class="coach" hidden>
+      <p id="coach-caption">Tap the two glowing tiles.</p>
+    </div>
+
+    <div class="hint-slot">
+      <button id="hint" class="hint-button" type="button">Hint <b id="hint-count">2</b></button>
     </div>
   </main>
-
+  <canvas id="effects" aria-hidden="true"></canvas>
   <div id="menu" class="menu-sheet" hidden>
     <button class="menu-backdrop" id="menu-backdrop" type="button" aria-label="Close menu"></button>
     <div class="menu-panel" role="dialog" aria-label="Menu">
@@ -96,9 +91,6 @@
 
   <label id="haptic-switch" class="haptic-switch" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
   <div id="board-cover" class="board-cover" hidden></div>
-  <div id="coach" class="coach" hidden>
-    <p id="coach-caption">Tap the two glowing tiles.</p>
-  </div>
   <svg id="coach-hand" class="coach-hand" viewBox="0 0 64 64" hidden aria-hidden="true"><path d="M28 8c0-3 4-3 4 0v18l3-8c1-3 5-2 4 1l-2 9 4-6c2-3 5-1 4 2l-4 10c-2 6-6 10-12 10h-4c-6 0-10-4-11-9l-3-10c-1-3 3-5 5-2l3 5V18c0-3 4-3 4 0v10" fill="#f3d2b3" stroke="#8a5a3a" stroke-width="2" stroke-linejoin="round"/></svg>
 
   <dialog id="intro" class="dialog intro-dialog">
@@ -106,7 +98,7 @@
       <div class="cartoon cartoon-pair" aria-hidden="true">
         <div class="mini-face">
           <span class="mini-tile tap-a">7</span>
-          <span class="mini-target"><b>+</b><strong>12</strong></span>
+          <span class="mini-target"><strong>12</strong></span>
           <span class="mini-tile tap-b">5</span>
         </div>
         <span class="mini-bonus">+ time</span>
@@ -147,9 +139,9 @@
 
   <dialog id="rules" class="dialog">
     <h2>How to play</h2>
-    <p>Tap two numbers that make the center target. Subtraction and division use the order you tap. If the pair is right but reversed, swap the order — that is not a mistake.</p>
+    <p>Tap two numbers that make the number in the middle. Subtraction and division use the order you tap. If the pair is right but reversed, swap the order — that is not a mistake.</p>
     <p>Timed mode starts with a clock. Correct answers add time. A mistake costs a few seconds. At 0 the run ends. Zen mode has no clock. Daily gives everyone the same cube for the date. Bigger pairs, combos, and special tiles score more. Every 10 correct answers raises the streak multiplier, up to ×5.</p>
-    <p>The cube starts as a 5×5 face and grows a ring as you go. Early numbers stay at 99 or less. Used tiles go dark and show one dot for each correct answer until they return. Rare special tiles add time, freeze the clock, double points, or refresh the face. Opening Help hides the board and pauses the clock.</p>
+    <p>The cube starts as a 5×5 face and grows a ring as you go. Early numbers stay at 99 or less. Used tiles rest and show one dot for each correct answer until they return. Rare special tiles add time, freeze the clock, double points, or refresh the face. Opening Help hides the board and pauses the clock.</p>
     <button class="quiet-button" id="show-intro" type="button">Watch the slides</button>
     <button class="quiet-button" id="replay-tips" type="button">Replay tips</button>
     <button class="primary" id="close-rules" type="button">Back to Koob</button>
@@ -163,17 +155,33 @@
   </dialog>
 
   <dialog id="end" class="dialog end-dialog">
-    <h2>Game over</h2>
-    <p class="end-label">Score</p>
-    <strong id="end-score">0</strong>
-    <p class="end-best">Best <b id="end-best">0</b></p>
-    <p class="end-stats">Best streak <b id="end-streak">0</b> · Bonuses <b id="end-bonus">0</b></p>
-    <p id="end-note" class="end-note"></p>
-    <button class="primary play-again" id="again" type="button">Play again</button>
-    <button class="skip-button" id="share" type="button">Share</button>
+    <div class="end-grid">
+      <div class="end-main">
+        <h2>Run over</h2>
+        <strong id="end-score">0</strong>
+        <p id="end-note" class="end-note"></p>
+        <div class="end-card">
+          <p>This run vs your best</p>
+          <svg id="end-chart" viewBox="0 0 300 96" preserveAspectRatio="none" aria-hidden="true">
+            <polyline id="end-line-best" fill="none" stroke="#b5ada0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points=""/>
+            <polyline id="end-line" fill="none" stroke="#1e8a5c" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" points=""/>
+          </svg>
+          <small id="end-legend">grey = best run, green = this run</small>
+        </div>
+      </div>
+      <div class="end-side">
+        <div class="end-stats">
+          <div><strong id="end-level">1</strong><span>Level</span></div>
+          <div><strong id="end-streak">0</strong><span>Streak</span></div>
+          <div><strong id="end-fastest">—</strong><span>Fastest</span></div>
+        </div>
+        <p id="end-new" class="end-new"></p>
+        <button class="primary play-again" id="again" type="button">Play again</button>
+        <button class="skip-button" id="share" type="button">Share</button>
+      </div>
+    </div>
   </dialog>
-  <div id="combo-pop" class="combo-pop" hidden></div>
 
-  <script type="module" src="./src/koob.js?v=0.6.5"></script>
+  <script type="module" src="./src/koob.js?v=0.7.0"></script>
 </body>
 </html>

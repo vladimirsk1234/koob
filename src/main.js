@@ -3,13 +3,16 @@ import { CONFIG, maxBoardSizeFor, utcDateKey, dailyNumber, dailySeed, mulberry32
 import { createEffects } from './effects.js';
 import { createAudio } from './audio.js';
 import { createAds } from './ads.js';
-import { createCubeView } from './cube3d.js';
+import { computeLayout, tileMetrics } from './layout.js';
+import { SPECIAL_ICONS } from './icons.js';
+import { STAGE_NAMES, chartLines, endNote, fastestAnswer, readRun } from './recap.js';
 
 const $ = id => document.getElementById(id);
 const bestKey = 'koob.personalBest.v1';
 const zenBestKey = 'koob.zenBest.v1';
 const modeKey = 'koob.mode.v1';
 const completedKey = 'koob.completed.v1';
+const stageKey = 'koob.stageReached.v1';
 const WORDS = ['Add', 'Subtract', 'Multiply', 'Divide'];
 
 function readMode() {
@@ -68,14 +71,11 @@ export function showInterstitialAd() {
 window.showInterstitialAd = showInterstitialAd;
 
 let mode = readMode();
-let cubePx = 280;
+const root = document.documentElement;
+let layout = null;
 function screenMaxSize() {
-  if (view && (game?.boardSize || 5) === 5) {
-    const snap = view.snapshot(displayed);
-    const tile = Math.min(snap?.tileW || 0, snap?.tileH || 0);
-    if (tile >= CONFIG.minTilePx) return tile * 5 / 7 >= CONFIG.minTilePx ? 7 : 5;
-  }
-  return maxBoardSizeFor(cubePx);
+  const face = layout?.board.face || 320;
+  return tileMetrics(face, 7).tile >= CONFIG.minTilePx ? 7 : 5;
 }
 function makeGame() {
   const daily = mode === 'daily';
@@ -88,14 +88,9 @@ function makeGame() {
 }
 let game = makeGame();
 window.koob = game;
-const SPECIAL_MARK = { time: '⏱', freeze: '❄', star: '★', burst: '✹' };
 
 const cube = $('cube');
-const tilt = $('tilt');
 const perspective = $('perspective');
-const shadow = $('cube-shadow');
-const gl = $('gl');
-let view = null;
 const rules = $('rules');
 const intro = $('intro');
 const end = $('end');
@@ -109,6 +104,10 @@ let clockTimer = 0;
 let lastTimerText = '';
 let lastTimerScale = -1;
 const panels = [...cube.querySelectorAll('[data-face]')];
+let runLine = [];
+let noteOverride = '';
+let eqFlash = null;
+let eqTimer = 0;
 
 let displayed = 0;
 let angle = 0;
@@ -134,7 +133,7 @@ const TIPS = {
   subtract: ['Subtract', '−', 'Tap the first number, then the number you take away.'],
   multiply: ['Multiply', '×', 'Tap two tiles whose product is the middle number.'],
   divide: ['Divide', '÷', 'Tap the big number first, then the number you divide by.'],
-  lock: ['Resting tiles', '••', 'Used tiles go dark. Each dot is one more correct answer to wait.'],
+  lock: ['Resting tiles', '••', 'Used tiles rest. Each dot is one more correct answer to wait.'],
   time: ['Extra time', '+5', 'A clock tile adds a few seconds when you use it in a pair.'],
   freeze: ['Freeze', '❄', 'A snowflake tile pauses the clock for a few seconds.'],
   star: ['Double star', '★', 'A star tile doubles your next three answers.'],
@@ -143,7 +142,6 @@ const TIPS = {
   grow: ['Bigger board', '7×7', 'The face grows a ring, and the tiles stay large enough to tap.'],
   milestone: ['Milestone', '×2', 'Every 10 correct answers raises your streak bonus.']
 };
-let flashTimer = 0;
 
 function later(fn, ms) {
   const e = epoch;
@@ -175,7 +173,7 @@ function createPanels() {
         t.dataset.kind = 'medallion';
         t.dataset.index = i;
         t.style.setProperty('--tile-i', String(i));
-        t.innerHTML = '<span class="op"></span><span class="goal"></span>';
+        t.innerHTML = '<span class="goal"></span>';
         panel.append(t);
         continue;
       }
@@ -184,9 +182,15 @@ function createPanels() {
       b.className = 'tile';
       b.dataset.index = i;
       b.style.setProperty('--tile-i', String(i));
-      b.innerHTML = '<span class="num"></span><span class="lock-icon" aria-hidden="true"></span><span class="lock-count" aria-hidden="true"></span><span class="bonus-mark"></span>';
+      b.innerHTML = '<span class="num"></span><span class="lock-count" aria-hidden="true"></span><span class="bonus-mark"></span>';
       b.addEventListener('pointerdown', () => {
-        if (!b.disabled) b.classList.add('pressed');
+        audio.unlock();
+        if (b.disabled) return;
+        b.classList.add('pressed');
+        audio.press();
+        if (game.selected !== null && game.selected !== i && f === game.faceIndex) {
+          effect.pairLine(midpoint(panel.children[game.selected]), midpoint(b), tone());
+        }
       });
       const release = () => b.classList.remove('pressed');
       b.addEventListener('pointerup', release);
@@ -207,10 +211,15 @@ function formatScore(n) {
   return Math.round(n).toLocaleString('en-US');
 }
 
+function tone() {
+  return getComputedStyle(root).getPropertyValue('--tone').trim() || '#1e8a5c';
+}
+
 function setAccent(index) {
-  const op = OPERATIONS[index];
-  document.documentElement.style.setProperty('--accent', op.color);
-  document.documentElement.style.setProperty('--accent-deep', getComputedStyle(panels[index]).getPropertyValue('--digit') || op.color);
+  root.dataset.op = OPERATIONS[index].id;
+  const next = OPERATIONS[(index + 1) % Math.max(2, game.availableFaces)].id;
+  const short = { add: 'add', subtract: 'sub', multiply: 'mul', divide: 'div' }[next];
+  root.style.setProperty('--next-tone', 'var(--' + short + ')');
 }
 
 function renderFaces() {
@@ -232,8 +241,8 @@ function renderFaces() {
       const i = Number(child.dataset.index);
       if (i === game.center) {
         const previous = child.querySelector('.goal').textContent;
-        child.querySelector('.op').textContent = OPERATIONS[f].sign;
         child.querySelector('.goal').textContent = data.target;
+        child.classList.toggle('wide', String(data.target).length > 2);
         child.setAttribute('aria-label', OPERATIONS[f].title + ' target ' + data.target);
         if (previous && previous !== String(data.target) && !reduced.matches) {
           child.classList.remove('goal-pop');
@@ -256,6 +265,7 @@ function renderFaces() {
       const selected = f === game.faceIndex && game.selected === i;
       const hinted = f === game.faceIndex && Boolean(game.hinted?.includes(i));
       child.querySelector('.num').textContent = tile.value;
+      child.classList.toggle('wide', String(tile.value).length > 2);
       child.querySelector('.lock-count').textContent = locked ? '•'.repeat(left) : '';
       child.classList.toggle('locked', locked);
       child.classList.toggle('selected', selected && !locked);
@@ -263,7 +273,12 @@ function renderFaces() {
       child.classList.toggle('bonus', showSpecial);
       child.classList.remove('special-time', 'special-freeze', 'special-star', 'special-burst');
       if (showSpecial) child.classList.add('special-' + tile.special);
-      child.querySelector('.bonus-mark').textContent = showSpecial ? SPECIAL_MARK[tile.special] : '';
+      const mark = child.querySelector('.bonus-mark');
+      const kind = showSpecial ? tile.special : '';
+      if (mark.dataset.kind !== kind) {
+        mark.dataset.kind = kind;
+        mark.innerHTML = kind ? SPECIAL_ICONS[kind] : '';
+      }
       child.classList.toggle('hinted', hinted && !locked);
       child.classList.toggle('coached', Boolean(coachPair && coachPair.includes(i) && isActive));
       child.disabled = !isActive || busy || tipOpen || locked || game.over;
@@ -272,7 +287,6 @@ function renderFaces() {
       child.setAttribute('aria-label', locked ? 'Locked tile, opens in ' + left + ' moves' : tile.value + (tile.special ? ' special ' + tile.special : '') + (hinted ? ' hint' : '') + (selected ? ' selected' : ''));
     }
   }
-  view?.sync(game, displayed, coachPair, veiledSpecial);
 }
 
 function renderTimer() {
@@ -288,26 +302,89 @@ function renderTimer() {
   }
 }
 
-function renderGoalBanner() {
-  const banner = $('goal-banner');
-  const op = OPERATIONS[displayed].sign;
-  const target = String(game.faces[displayed].target);
-  const previous = $('goal-banner-n').textContent;
-  $('goal-banner-n').textContent = target;
-  $('goal-banner-op').textContent = op;
-  banner.setAttribute('aria-label', 'Make ' + target + ' with ' + op);
+function renderEquation() {
+  const box = $('equation');
+  const face = game.faces[displayed];
+  const flash = eqFlash && eqFlash.face === displayed ? eqFlash : null;
+  const picked = displayed === game.faceIndex && game.selected !== null ? face.tiles[game.selected]?.value : '';
+  const a = flash ? flash.a : picked;
+  const b = flash ? flash.b : '';
+  const target = String(flash ? flash.target : face.target);
+  const sign = OPERATIONS[displayed].sign;
+  for (const kind of ['right', 'wrong', 'swap']) box.classList.toggle(kind, flash?.kind === kind);
+  $('eq-a').textContent = a ?? '';
+  $('eq-b').textContent = b;
+  $('eq-a').classList.toggle('filled', a !== '');
+  $('eq-b').classList.toggle('filled', b !== '');
+  $('eq-op').textContent = sign;
+  $('eq-equals').textContent = flash?.kind === 'wrong' ? '≠' : '=';
+  $('eq-message').hidden = flash?.kind !== 'swap';
+  $('eq-message').textContent = flash?.kind === 'swap' ? 'Swap the order' : '';
+  const goal = $('eq-target');
+  const previous = goal.textContent;
+  goal.textContent = target;
+  box.setAttribute('aria-label', (a === '' ? 'blank' : a) + ' ' + sign + ' ' + (b === '' ? 'blank' : b) + (flash?.kind === 'wrong' ? ' does not equal ' : ' equals ') + target);
   if (previous && previous !== target && !reduced.matches) {
-    banner.classList.remove('goal-pop');
-    void banner.offsetWidth;
-    banner.classList.add('goal-pop');
+    goal.classList.remove('goal-pop');
+    void goal.offsetWidth;
+    goal.classList.add('goal-pop');
   }
+}
+
+function clearEquation() {
+  clearTimeout(eqTimer);
+  eqFlash = null;
+}
+
+function showEquation(flash, ms) {
+  clearEquation();
+  eqFlash = flash;
+  eqTimer = setTimeout(() => {
+    eqFlash = null;
+    renderEquation();
+  }, ms);
+}
+
+function scoreNote() {
+  if (noteOverride) return noteOverride;
+  if (mode === 'daily') return 'Daily #' + dailyNumber();
+  if (game.startBest <= 0) return game.zen ? 'Zen' : 'first run';
+  const short = game.startBest - game.score;
+  if (short > 0) return formatScore(short) + ' to your best';
+  return short === 0 ? 'level with your best' : 'new best!';
+}
+
+function flashNote(text) {
+  noteOverride = text;
+  $('score-note').textContent = text;
+  later(() => {
+    if (noteOverride !== text) return;
+    noteOverride = '';
+    $('score-note').textContent = scoreNote();
+  }, 1200);
+}
+
+const LEVEL_STARTS = [0, CONFIG.stage2At, CONFIG.stage3At, CONFIG.stage4At, CONFIG.stage5At];
+const LEVEL_NEXT = ['Next: minus', 'Next: times', 'Next: × to 9', 'Next: divide', ''];
+
+function renderLevel() {
+  const stage = game.baseStage;
+  const what = ['sums to ' + game.faces[0].rules.targetMax, '+ and −', '× up to 5', '× up to 9', '+ − × ÷'][stage - 1];
+  const from = LEVEL_STARTS[stage - 1];
+  const to = LEVEL_STARTS[stage];
+  $('level-name').textContent = 'Level ' + stage + ' · ' + what;
+  $('level-next').textContent = LEVEL_NEXT[stage - 1];
+  $('level-fill').style.width = (to ? Math.round((game.correct - from) / (to - from) * 100) : 100) + '%';
 }
 
 function renderHUD() {
   $('score').textContent = formatScore(game.score);
-  $('best').textContent = formatScore(game.best);
+  $('best').textContent = game.best > 0 ? formatScore(game.best) : '—';
+  $('score-note').textContent = scoreNote();
   renderTimer();
-  renderGoalBanner();
+  renderEquation();
+  renderLevel();
+  document.body.classList.toggle('coaching', Boolean(coachPair));
   document.body.classList.toggle('frozen', game.freezeLeft > 0);
   document.body.classList.toggle('time-low', !game.zen && !game.over && game.timeLeft <= CONFIG.warnAtSeconds);
   audio.setUrgency(game.timeLeft, game.zen);
@@ -334,7 +411,6 @@ function syncAwayFaces(yaw) {
 }
 
 function boardRendered() {
-  if (view) return view.hasVisibleTiles(displayed);
   const face = panels[displayed];
   if (!face) return false;
   const tile = [...face.querySelectorAll('.tile')].find(node => !node.classList.contains('absent'));
@@ -355,44 +431,45 @@ function viewportHeight() {
   return Math.round(window.visualViewport?.height || window.innerHeight);
 }
 
+function safeInsets() {
+  const style = getComputedStyle($('safe-probe'));
+  const px = value => Number.parseFloat(value) || 0;
+  return { top: px(style.paddingTop), right: px(style.paddingRight), bottom: px(style.paddingBottom), left: px(style.paddingLeft) };
+}
+
+function place(node, box) {
+  node.style.left = box.x + 'px';
+  node.style.top = box.y + 'px';
+  node.style.width = box.w + 'px';
+  node.style.height = box.h + 'px';
+}
+
 function fitLayout() {
-  const stage = $('stage');
-  const play = document.querySelector('.play');
-  const landscape = window.innerWidth > window.innerHeight;
-  if (play && stage) {
-    const playW = play.clientWidth || window.innerWidth;
-    const playH = play.clientHeight || Math.round(viewportHeight() * 0.62);
-    if (landscape) {
-      stage.style.width = '';
-      stage.style.height = '';
-    } else {
-      const reserve = 72;
-      const stageSize = Math.max(160, Math.floor(Math.min(playW, Math.max(160, playH - reserve))));
-      stage.style.width = stageSize + 'px';
-      stage.style.height = stageSize + 'px';
-    }
-  }
-  const width = stage.clientWidth || window.innerWidth;
-  const height = stage.clientHeight || Math.round(viewportHeight() * 0.52);
-  const fitted = Math.max(160, Math.floor(Math.min(width, height) * 0.86));
-  cubePx = fitted;
-  document.documentElement.style.setProperty('--cube-size', cubePx + 'px');
-  if (!view) {
-    const face = document.querySelector('.face-add');
-    if (face) {
-      const rect = face.getBoundingClientRect();
-      const box = stage.getBoundingClientRect();
-      const overflowX = Math.max(0, box.left + 4 - rect.left, rect.right - (box.right - 4));
-      const overflowY = Math.max(0, box.top + 2 - rect.top, rect.bottom - (box.bottom - 2));
-      const overflow = Math.max(overflowX, overflowY);
-      if (overflow > 1 && cubePx > 160) {
-        cubePx = Math.max(160, Math.floor(cubePx - overflow - 2));
-        document.documentElement.style.setProperty('--cube-size', cubePx + 'px');
-      }
-    }
-  }
-  view?.resize(cubePx);
+  const width = Math.round(window.visualViewport?.width || window.innerWidth || 390);
+  const height = viewportHeight();
+  layout = computeLayout({ width, height, safe: safeInsets() });
   if (game && game.correct === 0 && game.boardSize === 5) game.maxSize = screenMaxSize();
+  const { hud, timer, equation, board, level, hint } = layout;
+  document.body.dataset.orientation = layout.orientation;
+  place(document.querySelector('.hud'), hud);
+  place(document.querySelector('.timer-block'), timer);
+  place($('equation'), equation);
+  place($('stage'), board);
+  place(document.querySelector('.level'), level);
+  place($('coach'), level);
+  place(document.querySelector('.hint-slot'), hint);
+  const grid = game?.boardSize || 5;
+  const tiles = tileMetrics(board.face, grid);
+  const vars = {
+    '--face': board.face, '--edge': board.edge, '--half': board.face / 2,
+    '--tile': tiles.tile, '--gap': tiles.gap, '--pad': tiles.pad,
+    '--eq-h': equation.h, '--eq-box': Math.min(Math.round(equation.h * 1.35), Math.floor((equation.w - 76) / 3)),
+    '--eq-font': Math.round(equation.h * 0.46),
+    '--menu-x': hud.x, '--menu-y': Math.max(6, Math.min(hud.y + hud.h + 4, height - 336))
+  };
+  for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value + 'px');
+  root.style.setProperty('--grid', grid);
+  document.body.classList.add('laid-out');
 }
 
 function render() {
@@ -400,7 +477,6 @@ function render() {
   setAccent(displayed);
   renderHUD();
   renderFaces();
-  fitLayout();
   refreshBoardReady();
 }
 
@@ -411,37 +487,17 @@ function showDelta(text, minus = false) {
   later(() => { if (el.textContent === text) el.textContent = ''; }, 900);
 }
 
-function flashOperator(index) {
-  const el = $('op-flash');
-  $('op-flash-sign').textContent = OPERATIONS[index].sign;
-  $('op-flash-word').textContent = WORDS[index];
-  el.hidden = false;
-  el.classList.remove('show');
-  void el.offsetWidth;
-  el.classList.add('show');
-  clearTimeout(flashTimer);
-  flashTimer = setTimeout(() => {
-    el.classList.remove('show');
-    el.hidden = true;
-  }, reduced.matches ? 200 : 600);
+function flashOperator() {
+  const sign = $('eq-op');
+  if (reduced.matches) return;
+  sign.animate?.([{ transform: 'scale(2)' }, { transform: 'scale(1)' }], { duration: 500, easing: 'ease-out' });
 }
 
 function celebrate(milestone) {
-  const el = $('celebration');
-  $('celebration-kicker').textContent = milestone + ' correct';
-  $('celebration-mult').textContent = '×' + game.multiplier;
-  el.hidden = false;
-  el.classList.remove('show');
-  void el.offsetWidth;
-  el.classList.add('show');
-  later(() => { el.classList.remove('show'); el.hidden = true; }, reduced.matches ? 400 : CONFIG.milestoneMs);
+  flashNote(milestone + ' correct · ×' + game.multiplier);
 }
 
 function midpoint(el) {
-  if (view && el && el.dataset && el.dataset.index) {
-    const box = view.tileRect(displayed, Number(el.dataset.index));
-    if (box) return { x: box.x, y: box.y };
-  }
   const r = el.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
@@ -486,17 +542,11 @@ function placeCoachHand(step) {
   const pair = coachPair;
   if (!pair) return;
   const index = pair[step % 2];
-  const box = view?.tileRect(displayed, index);
-  if (box) {
-    hand.style.left = box.left + box.w * 0.45 + 'px';
-    hand.style.top = box.top + box.h * 0.35 + 'px';
-    return;
-  }
   const tile = panels[displayed].children[index];
   if (!tile) return;
   const rect = tile.getBoundingClientRect();
-  hand.style.left = rect.left + rect.width * 0.45 + 'px';
-  hand.style.top = rect.top + rect.height * 0.35 + 'px';
+  hand.style.left = rect.left + rect.width * 0.55 + 'px';
+  hand.style.top = rect.top + rect.height * 0.6 + 'px';
 }
 
 function loopCoachHand(step = 0) {
@@ -534,7 +584,8 @@ function showNextTip() {
   tipOpen = true;
   tipOpenedAt = performance.now();
   $('tip-title').textContent = tip[0];
-  $('tip-art').textContent = tip[1];
+  if (SPECIAL_ICONS[id]) $('tip-art').innerHTML = SPECIAL_ICONS[id];
+  else $('tip-art').textContent = tip[1];
   $('tip-copy').textContent = tip[2];
   ads.gameplayStop();
   renderFaces();
@@ -603,30 +654,27 @@ function choose(index) {
   if (event.type === 'blocked') return;
   if (event.type === 'select') {
     audio.select();
+    clearEquation();
     renderFaces();
     renderHUD();
-    $('equation').textContent = '';
     return;
   }
   if (event.type === 'deselect') {
     audio.tap();
     renderFaces();
+    renderEquation();
     return;
   }
 
   const els = event.indices.map(i => panel.children[i]);
-  const { a, b, result } = event.expression;
-  const sign = OPERATIONS[displayed].sign;
-  const expr = a + ' ' + sign + ' ' + b + ' = ' + (Number.isFinite(result) ? result : '—');
-  $('equation').textContent = expr;
-  $('equation').classList.toggle('wrong', event.type === 'wrong' || event.type === 'swap');
+  const { a, b, target } = event.expression;
+  const kind = event.type === 'correct' ? 'right' : event.type;
+  showEquation({ face: displayed, a, b, target, kind }, kind === 'right' ? 700 : 1100);
 
   if (event.type === 'swap') {
     audio.tap();
     els.forEach(el => el.classList.add('shake'));
-    view?.shake(displayed, event.indices);
     later(() => els.forEach(el => el.classList.remove('shake')), 240);
-    $('equation').textContent = 'Swap the order';
     render();
     return;
   }
@@ -635,7 +683,6 @@ function choose(index) {
     audio.wrong();
     shakeScreen();
     els.forEach(el => el.classList.add('shake'));
-    view?.shake(displayed, event.indices);
     later(() => els.forEach(el => el.classList.remove('shake')), 240);
     if (event.penalty) showDelta('−' + event.penalty + ' s', true);
     saveBest();
@@ -653,12 +700,12 @@ function choose(index) {
 
   audio.correct(game.streak);
   saveBest();
+  runLine.push([Math.round(game.playSeconds * 10) / 10, game.score]);
   if (event.size !== builtSize) render();
   const live = panels[displayed];
   els.forEach(el => el.classList.add('pop'));
-  view?.popTiles(displayed, event.indices);
   const burstAt = midpoint(live.children[event.indices[1]] || live.children[game.center]);
-  effect.burst(burstAt, getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#e0b15a');
+  effect.burst(burstAt, tone());
   later(() => els.forEach(el => el.classList.remove('pop')), 320);
   if (!game.zen) showDelta('+' + event.shownAdded + ' s');
   if (event.grown?.length) {
@@ -667,9 +714,8 @@ function choose(index) {
   }
   animateLock(live, event.indices);
   if (event.reopened?.length) animateReopen(live, event.reopened, event.bonusIndex);
-  flyLoot(live, event);
   if (coachPair) finishCoach();
-  if (event.combo) showPop('Combo ×2');
+  if (event.combo) flashNote('Combo ×2');
   if (game.correct === 1) queueTip('combo');
   if (game.correct === CONFIG.ring3At - 1 && game.maxSize >= 7) queueTip('grow');
   if ((game.correct + 1) % CONFIG.milestoneEvery === 0) queueTip('milestone');
@@ -683,7 +729,7 @@ function choose(index) {
   if (event.special) {
     effect.fireworks(midpoint(live.children[game.center]));
     audio.bonus();
-    showPop(specialLabel(event.special));
+    flashNote(specialLabel(event.special));
   }
   if (event.record) {
     effect.celebrate('best');
@@ -733,16 +779,28 @@ function introAngle(t) {
   return -368 + 8 * easeOutCubic((t - 0.84) / 0.16);
 }
 
+function setYaw(degrees) {
+  cube.classList.remove('resting');
+  cube.style.transform = 'translateZ(calc(var(--half) * -1)) rotateY(' + degrees + 'deg)';
+}
+
+// At rest the front face is plain 2D, so numbers stay sharp and taps land exactly.
+function restCube() {
+  cube.classList.add('resting');
+  cube.style.transform = '';
+  perspective.style.transform = '';
+}
+
 function finishLoadIntro() {
   if (!document.body.classList.contains('intro-spin')) return;
   introPlaying = false;
   angle = 0;
-  cube.style.transform = 'rotateY(0deg)';
+  restCube();
   syncAwayFaces(0);
   document.body.classList.remove('intro-spin');
   document.body.classList.add('tiles-in');
   const tiles = game.boardSize * game.boardSize;
-  const popMs = view || reduced.matches ? 0 : 280 + tiles * 25;
+  const popMs = reduced.matches ? 0 : 280 + tiles * 25;
   later(() => {
     document.body.classList.remove('tiles-in');
     if (isNewPlayer()) startCoach();
@@ -758,10 +816,6 @@ function playLoadIntro() {
   introPlaying = true;
   document.body.classList.add('intro-spin');
   document.body.classList.remove('tiles-in');
-  if (view) {
-    view.playIntro(() => finishLoadIntro());
-    return;
-  }
   if (reduced.matches) {
     finishLoadIntro();
     return;
@@ -779,7 +833,7 @@ function playLoadIntro() {
     if (done) return;
     const t = Math.min(1, (now - start) / duration);
     const current = introAngle(t);
-    cube.style.transform = 'rotateY(' + current + 'deg)';
+    setYaw(current);
     syncAwayFaces(current);
     if (t < 1) requestAnimationFrame(frame);
     else {
@@ -800,19 +854,19 @@ function turn(move) {
   outgoing.classList.add('is-outgoing');
   audio.whoosh();
   setBusy(true);
+  clearEquation();
+  document.body.classList.add('turning');
 
   const finishTurn = () => {
     angle = to;
-    cube.style.transform = 'rotateY(' + angle + 'deg)';
-    perspective.style.transform = 'scale(1)';
-    if (shadow) shadow.style.transform = 'translateX(6%)';
+    restCube();
+    document.body.classList.remove('turning');
     outgoing.classList.remove('is-outgoing');
     displayed = move.to;
     setBusy(false);
     audio.settle();
-    $('equation').textContent = '';
     render();
-    flashOperator(displayed);
+    flashOperator();
     if (move.reopened?.length) animateReopen(panels[displayed], move.reopened, move.bonusIndex);
     if (move.bonusIndex !== null && move.bonusIndex !== undefined) {
       const spawned = game.face.tiles[move.bonusIndex]?.special;
@@ -828,21 +882,15 @@ function turn(move) {
     if (game.over) showEnd();
   };
 
-  if (view) {
-    view.rotateTo(to * Math.PI / 180, duration, finishTurn);
-    return;
-  }
-
   function frame(now) {
     const t = Math.min(1, (now - start) / duration);
     const eased = reduced.matches ? t : easeInOut(t);
     const overshoot = reduced.matches ? 0 : Math.sin(Math.min(1, t) * Math.PI) * -2.5;
     const current = from + (to - from) * eased + overshoot;
-    cube.style.transform = 'rotateY(' + current + 'deg)';
+    setYaw(current);
     syncAwayFaces(current);
     const pull = reduced.matches ? 1 : 1 - (1 - CONFIG.cameraPullScale) * Math.sin(t * Math.PI);
     perspective.style.transform = 'scale(' + pull + ')';
-    if (shadow) shadow.style.transform = 'translateX(' + (6 + Math.sin(t * Math.PI) * 8) + '%) scaleX(' + (1 + Math.sin(t * Math.PI) * 0.18) + ')';
     if (t < 1) {
       requestAnimationFrame(frame);
       return;
@@ -872,11 +920,26 @@ function showEnd() {
   const record = game.score > 0 && game.score > game.startBest;
   markCompleted();
   saveBest();
+  const runKey = activeBestKey() + '.run';
+  let best = [];
+  let reached = 1;
+  try {
+    best = readRun(localStorage, runKey);
+    reached = Number(localStorage.getItem(stageKey)) || 1;
+    if (record) localStorage.setItem(runKey, JSON.stringify(runLine));
+    if (game.baseStage > reached) localStorage.setItem(stageKey, String(game.baseStage));
+  } catch {}
   countUp($('end-score'), game.score);
-  $('end-best').textContent = formatScore(game.best);
+  $('end-note').textContent = endNote(game.score, game.startBest);
+  const lines = chartLines(runLine, best, 300, 96);
+  $('end-line').setAttribute('points', lines.current);
+  $('end-line-best').setAttribute('points', lines.best);
+  $('end-legend').textContent = best.length ? 'grey = best run, green = this run' : 'green = this run';
+  $('end-level').textContent = game.baseStage;
   countUp($('end-streak'), game.longest);
-  countUp($('end-bonus'), game.bonusesCollected);
-  $('end-note').textContent = record ? 'New personal best.' : '';
+  const fastest = fastestAnswer(runLine);
+  $('end-fastest').textContent = fastest === null ? '—' : fastest.toFixed(1) + ' s';
+  $('end-new').textContent = game.baseStage > reached ? 'New: you reached ' + STAGE_NAMES[game.baseStage] : '';
   end.classList.toggle('record', record);
   if (record) {
     effect.celebrate('record');
@@ -935,13 +998,12 @@ async function reset() {
   $('coach').hidden = true;
   $('coach-hand').setAttribute('hidden', '');
   if ($('tip').open) $('tip').close();
-  cube.style.transform = 'rotateY(0deg)';
-  perspective.style.transform = 'scale(1)';
+  restCube();
   introPlaying = false;
-  document.body.classList.remove('intro-spin', 'tiles-in');
-  view?.setYaw(0);
-  view?.showTiles();
-  $('equation').textContent = '';
+  document.body.classList.remove('intro-spin', 'tiles-in', 'turning');
+  runLine = [];
+  noteOverride = '';
+  clearEquation();
   $('time-delta').textContent = '';
   lastTick = performance.now();
   render();
@@ -1152,12 +1214,13 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape' && !rules.open && !end.open && !intro.open && !busy) {
     game.cancel();
     renderFaces();
+    renderEquation();
   }
 });
 
 function lockPageGestures() {
   const block = event => {
-    if (event.target.closest('dialog')) return;
+    if (event.target.closest('dialog, .menu-panel')) return;
     event.preventDefault();
   };
   document.addEventListener('gesturestart', block, { passive: false });
@@ -1168,42 +1231,7 @@ fitLayout();
 game = makeGame();
 window.koob = game;
 createPanels();
-view = createCubeView(gl, {
-  reduced: reduced.matches,
-  onPress(face, index, down) {
-    audio.unlock();
-    if (!down) return;
-    audio.press();
-    if (game.selected !== null && game.selected !== index) {
-      const a = view?.tileRect(face, game.selected);
-      const b = view?.tileRect(face, index);
-      if (a && b) effect.pairLine(a, b, getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#2f8a57');
-    }
-  },
-  onPick(index) {
-    if (!busy && !introPlaying && !menuOpen && displayed === game.faceIndex) choose(index);
-  },
-  onContextLost() {
-    document.body.classList.add('css-cube');
-    document.body.classList.remove('webgl');
-  },
-  onContextRestored() {
-    document.body.classList.remove('css-cube');
-    document.body.classList.add('webgl');
-  }
-});
-if (view) {
-  window.koobView = view;
-  view.resize(cubePx);
-  view.onFirstFrame(() => {
-    document.body.classList.add('webgl');
-    document.body.classList.remove('css-cube');
-  });
-} else {
-  document.body.classList.add('css-cube');
-}
 render();
-view?.prepare();
 lockPageGestures();
 ads.gameplayStop();
 playLoadIntro();
@@ -1214,32 +1242,28 @@ let resizeTimer = 0;
 function scheduleLayout() {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
-    fitLayout();
     render();
   }, 40);
 }
 addEventListener('resize', scheduleLayout);
 addEventListener('orientationchange', scheduleLayout);
 window.visualViewport?.addEventListener('resize', scheduleLayout);
-document.fonts?.ready?.then(() => { fitLayout(); render(); });
-requestAnimationFrame(() => { fitLayout(); render(); });
+document.fonts?.ready?.then(render);
+requestAnimationFrame(render);
 document.addEventListener('visibilitychange', () => {
   lastTick = performance.now();
   if (document.hidden) {
     stopClock();
     effect.pause();
-    view?.pause();
     audio.sleep();
     audio.setMusicPaused(true);
   } else {
     startClock();
-    view?.resume();
     if (!adOpen) audio.setAdMuted(false);
     if (!game.over && !menuOpen) audio.setMusicPaused(false);
   }
 });
 
-// Keep a tiny unused import honest for tests that inspect the module graph.
 function specialLabel(kind) {
   if (kind === 'time') return '+5 s';
   if (kind === 'freeze') return 'Freeze';
@@ -1258,37 +1282,5 @@ function shakeScreen() {
 
 addEventListener('pointerdown', () => audio.unlock(), { once: true, passive: true });
 
-function showPop(text) {
-  const el = $('combo-pop');
-  el.textContent = text;
-  el.hidden = false;
-  el.classList.remove('show');
-  void el.offsetWidth;
-  el.classList.add('show');
-  later(() => { el.classList.remove('show'); el.hidden = true; }, 900);
-}
-
-function flyLoot(panel, event) {
-  if (reduced.matches || reducedEffects) return;
-  const from = midpoint(panel.children[event.indices[1]] || panel.children[game.center]);
-  const bits = [['+' + event.points, $('score')]];
-  if (!game.zen && event.shownAdded) bits.push(['+' + event.shownAdded + 's', $('timer')]);
-  for (const [text, destEl] of bits) {
-    const fly = document.createElement('span');
-    fly.className = 'floater';
-    fly.textContent = text;
-    fly.style.left = from.x + 'px';
-    fly.style.top = from.y + 'px';
-    document.body.append(fly);
-    const dest = destEl.getBoundingClientRect();
-    requestAnimationFrame(() => {
-      fly.style.transform = 'translate(' + (dest.left - from.x) + 'px,' + (dest.top - from.y) + 'px) scale(0.8)';
-      fly.style.opacity = '0';
-    });
-    later(() => fly.remove(), 800);
-  }
-}
 if (reducedEffects) enableReducedEffects();
 
-void findSolution;
-void tilt;

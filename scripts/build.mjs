@@ -28,6 +28,7 @@ async function emit(root) {
   await mkdir(resolve(root, 'src'), { recursive: true });
   await copyFile('src/style.css', resolve(root, 'src/style.css'));
   await copyFile('src/koob.js', resolve(root, 'src/koob.js'));
+  await cp('src/fonts', resolve(root, 'src/fonts'), { recursive: true });
 }
 
 const release = resolve('release/koob-html5');
@@ -44,4 +45,3 @@ if (zip.status !== 0) {
 }
 console.log('Built release/koob-html5 and release/koob-html5.zip');
 void writeFile;
-void cp;

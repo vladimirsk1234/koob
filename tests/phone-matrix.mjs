@@ -4,7 +4,7 @@ import { resolve, extname, sep } from 'node:path';
 import { webkit, chromium } from 'playwright';
 
 const root = process.cwd();
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };
 const viewports = [
   [360, 640],
   [360, 780],
@@ -38,56 +38,53 @@ function startServer() {
 async function pageState(page) {
   return page.evaluate(() => {
     const doc = document.documentElement;
-    const view = window.koobView;
-    const snap = view?.snapshot(window.koob?.faceIndex ?? 0);
-    const tile = [...document.querySelectorAll('.face.is-active .tile')].find(node => !node.classList.contains('absent'));
-    const goal = document.querySelector('.face.is-active .target .goal');
-    const rect = tile?.getBoundingClientRect();
-    const controls = document.querySelector('#menu-button')?.getBoundingClientRect();
-    const hint = document.querySelector('#hint')?.getBoundingClientRect();
+    const tiles = [...document.querySelectorAll('.face.is-active .tile:not(.absent)')];
+    const rects = tiles.map(node => node.getBoundingClientRect());
+    const inside = box => box.left >= -1 && box.top >= -1 && box.right <= window.innerWidth + 1 && box.bottom <= window.innerHeight + 1;
+    const blocks = ['.hud', '.timer-block', '#equation', '#stage', '.level', '.hint-slot'].map(selector => document.querySelector(selector).getBoundingClientRect());
+    const overlap = blocks.some((a, i) => blocks.slice(i + 1).some(b => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+    const menu = document.querySelector('#menu-button').getBoundingClientRect();
+    const hint = document.querySelector('#hint').getBoundingClientRect();
     const dialog = [...document.querySelectorAll('dialog')].find(node => node.open);
     const dialogRect = dialog?.getBoundingClientRect();
-    const webgl = Boolean(view);
     return {
       scroll: doc.scrollHeight > doc.clientHeight + 1 || document.body.scrollHeight > window.innerHeight + 1,
-      timer: document.querySelector('#timer')?.textContent,
-      goal: webgl ? (snap?.goal || '') : (goal?.textContent || ''),
-      tileText: webgl ? (snap?.tileText || '') : (tile?.querySelector('.num')?.textContent || ''),
-      tileW: webgl ? (snap?.tileW || 0) : (rect ? Math.round(rect.width) : 0),
-      tileH: webgl ? (snap?.tileH || 0) : (rect ? Math.round(rect.height) : 0),
-      tileVisible: webgl ? Boolean(snap?.tileVisible) : Boolean(rect && rect.width >= 24 && rect.bottom <= window.innerHeight + 1 && rect.top >= 0),
-      controlsVisible: Boolean(controls && controls.width >= 44 && controls.height >= 44 && controls.bottom <= window.innerHeight + 1 && controls.top >= 0 && hint && hint.bottom <= window.innerHeight + 1 && hint.top >= 0),
+      timer: document.querySelector('#timer').textContent,
+      goal: document.querySelector('.face.is-active .target .goal')?.textContent || '',
+      equationTarget: document.querySelector('#eq-target').textContent,
+      equationSign: document.querySelector('#eq-op').textContent,
+      tileText: tiles[0]?.querySelector('.num')?.textContent || '',
+      tileSize: rects.length ? Math.round(Math.min(...rects.map(r => Math.min(r.width, r.height)))) : 0,
+      tilesInside: rects.length > 0 && rects.every(inside),
+      blocksInside: blocks.every(inside),
+      overlap,
+      controlsVisible: menu.width >= 44 && menu.height >= 44 && inside(menu) && hint.height >= 44 && inside(hint),
       dialogFits: !dialogRect || (dialogRect.top >= -1 && dialogRect.bottom <= window.innerHeight + 1 && dialog.scrollHeight <= dialog.clientHeight + 2),
-      size: document.body.dataset.size,
-      overflow: getComputedStyle(document.body).overflow,
-      selected: webgl ? (snap?.selected || 0) : document.querySelectorAll('.face.is-active .tile.selected').length,
-      locked: webgl ? (snap?.locked || 0) : document.querySelectorAll('.face.is-active .tile.locked').length,
-      coached: webgl ? (snap?.coached || 0) : document.querySelectorAll('.face.is-active .tile.coached').length,
-      music: Boolean(document.querySelector('#music-toggle')),
-      faceWidthRatio: webgl ? (snap?.faceWidthRatio || 0) : 0,
-      goalKind: webgl ? (snap?.goalKind || '') : (document.querySelector('.face.is-active .target')?.dataset.kind || ''),
-      goalOp: webgl ? (snap?.goalOp || '') : (document.querySelector('.face.is-active .target .op')?.textContent || ''),
-      numberPx: webgl ? (snap?.numberPx || 0) : Number.parseFloat(getComputedStyle(tile?.querySelector('.num') || document.body).fontSize) || 0,
-      banner: document.querySelector('#goal-banner')?.textContent?.replace(/\s+/g, ' ').trim() || '',
-      bannerVisible: (() => {
-        const node = document.querySelector('#goal-banner');
-        const rect = node?.getBoundingClientRect();
-        return Boolean(rect && rect.height >= 28 && rect.top >= 0 && rect.bottom <= window.innerHeight + 1);
-      })(),
-      hintGap: (() => {
-        const hint = document.querySelector('#hint')?.getBoundingClientRect();
-        const fit = webgl ? view.fitReport(window.koob?.faceIndex ?? 0) : null;
-        if (!hint || !fit) return 999;
-        return Math.round(hint.top - fit.bottom);
-      })(),
-      pageMargin: (() => {
-        const fit = webgl ? view.fitReport(window.koob?.faceIndex ?? 0) : null;
-        if (!fit) return 0;
-        return +Math.min(fit.left / window.innerWidth, (window.innerWidth - fit.right) / window.innerWidth).toFixed(3);
-      })(),
-      fit: webgl ? view.fitReport(window.koob?.faceIndex ?? 0) : null
+      numberPx: tiles[0] ? Number.parseFloat(getComputedStyle(tiles[0].querySelector('.num')).fontSize) : 0,
+      selected: document.querySelectorAll('.face.is-active .tile.selected').length,
+      coached: document.querySelectorAll('.face.is-active .tile.coached').length,
+      music: Boolean(document.querySelector('#music-toggle'))
     };
   });
+}
+
+function layoutProblem(state) {
+  if (state.scroll) return 'page scrolls';
+  if (!state.tileText || !state.goal) return 'tiles or target missing';
+  if (!state.tilesInside || !state.blocksInside) return 'something is cut off';
+  if (state.overlap) return 'blocks overlap';
+  if (!state.controlsVisible) return 'controls off screen or too small';
+  if (state.tileSize < 44) return 'tiles under 44px';
+  if (state.equationTarget !== state.goal || !state.equationSign) return 'equation does not show the target';
+  return '';
+}
+
+async function tileCentre(page, index) {
+  return page.evaluate(i => {
+    const node = document.querySelector('.face.is-active .tile[data-index="' + i + '"]');
+    const rect = node?.getBoundingClientRect();
+    return rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
+  }, index);
 }
 
 async function openGame(browser, width, height, { fresh = false } = {}) {
@@ -103,14 +100,9 @@ async function openGame(browser, width, height, { fresh = false } = {}) {
   if (!fresh) await page.addInitScript(() => localStorage.setItem('koob.completed.v1', '1'));
   await page.goto(page.url() === 'about:blank' ? globalThis.__koobUrl : globalThis.__koobUrl, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => {
-    if (window.koobView) {
-      const snap = window.koobView.snapshot(window.koob?.faceIndex ?? 0);
-      const spinning = document.body.classList.contains('intro-spin');
-      return Boolean(snap.tileText && snap.goal && snap.tileVisible && snap.tileW >= 44 && snap.tileH >= 44 && !spinning);
-    }
     const tile = document.querySelector('.face.is-active .tile:not(.absent) .num');
     const goal = document.querySelector('.face.is-active .target .goal');
-    return Boolean(tile?.textContent && goal?.textContent && getComputedStyle(tile).opacity !== '0');
+    return Boolean(tile?.textContent && goal?.textContent && !document.body.classList.contains('intro-spin'));
   }, null, { timeout: 8000 }).catch(() => {});
   return { context, page, errors };
 }
@@ -134,32 +126,16 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
     const label = engineName + ' ' + width + 'x' + height;
     const { context, page, errors } = await openGame(browser, width, height);
     const state = await pageState(page);
-    const tapped = await page.evaluate(() => {
+    const index = await page.evaluate(() => {
       const game = window.koob;
-      const face = game.faceIndex;
-      const index = game.faces[face].tiles.findIndex((tile, i) => tile && i !== game.center && tile.lockUntil <= game.correct);
-      if (window.koobView) {
-        const box = window.koobView.tileRect(face, index);
-        return box ? { x: box.x, y: box.y } : null;
-      }
-      const node = document.querySelector('.face.is-active .tile[data-index="' + index + '"]');
-      const rect = node?.getBoundingClientRect();
-      return rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
+      return game.face.tiles.findIndex((tile, i) => tile && i !== game.center && tile.lockUntil <= game.correct);
     });
+    const tapped = await tileCentre(page, index);
     if (tapped) await page.touchscreen.tap(tapped.x, tapped.y);
     const selected = (await pageState(page)).selected;
+    const problem = layoutProblem(state);
     if (errors.length) fail(results, label, errors.join('; '));
-    else if (state.scroll) fail(results, label, 'page scrolls');
-    else if (!state.tileVisible || !state.tileText || !state.goal) fail(results, label, 'tiles or target missing');
-    else if (!state.controlsVisible) fail(results, label, 'controls off screen');
-    else if (Math.min(state.tileW, state.tileH) < 44) fail(results, label, 'tiles under 44px');
-    else if (!state.fit?.inside) fail(results, label, 'cube or tiles cropped');
-    else if (Math.min(state.fit?.marginX ?? 0, state.fit?.marginY ?? 0) < 0.045) fail(results, label, 'cube margin too tight');
-    else if ((state.fit?.marginX ?? 1) > 0.12 && (state.fit?.marginY ?? 1) > 0.12) fail(results, label, 'cube too small for the stage');
-    else if (height >= width && (state.pageMargin < 0.055 || state.pageMargin > 0.095)) fail(results, label, 'portrait side margin is not about 6-8%');
-    else if (height >= width && state.hintGap > 86) fail(results, label, 'empty band under the cube');
-    else if (state.goalKind !== 'medallion' || !state.goalOp) fail(results, label, 'target medallion missing');
-    else if (!state.bannerVisible || !state.banner.includes(state.goal) || !state.banner.includes(state.goalOp)) fail(results, label, 'target banner missing');
+    else if (problem) fail(results, label, problem);
     else if (state.numberPx < 22) fail(results, label, 'tile numbers too small');
     else if (selected < 1) fail(results, label, 'tile tap did not select');
     else if (!state.music) fail(results, label, 'music toggle missing');
@@ -229,7 +205,7 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
   });
   await safe.page.waitForTimeout(150);
   const safeState = await pageState(safe.page);
-  if (safeState.scroll || !safeState.controlsVisible || !safeState.tileVisible) fail(results, engineName + ' safe area', 'safe-area layout failed');
+  if (layoutProblem(safeState)) fail(results, engineName + ' safe area', 'safe-area layout failed');
   else pass(results, engineName + ' safe area');
   await safe.context.close();
 
@@ -237,14 +213,14 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
   await bar.page.setViewportSize({ width: 360, height: 640 });
   await bar.page.waitForTimeout(200);
   const barState = await pageState(bar.page);
-  if (barState.scroll || !barState.controlsVisible || !barState.tileText) fail(results, engineName + ' address bar', 'resize left the page scrolling or empty');
+  if (layoutProblem(barState)) fail(results, engineName + ' address bar', 'resize left the page scrolling or empty');
   else pass(results, engineName + ' address bar');
   await bar.context.close();
 
   const loaded = await openGame(browser, 390, 844, { fresh: true });
   await loaded.page.waitForTimeout(2000);
   const loadedState = await pageState(loaded.page);
-  if (!loadedState.tileVisible || !loadedState.tileText || !loadedState.goal) fail(results, engineName + ' tiles after 2s', 'front face has no visible tiles');
+  if (!loadedState.tilesInside || !loadedState.tileText || !loadedState.goal) fail(results, engineName + ' tiles after 2s', 'front face has no visible tiles');
   else pass(results, engineName + ' tiles after 2s');
   await loaded.context.close();
 
@@ -252,7 +228,6 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
   const before = await frozen.page.locator('#timer').textContent();
   await frozen.page.evaluate(() => {
     document.querySelectorAll('[data-face]').forEach(face => face.replaceChildren());
-    window.koobView?.hideTiles();
   });
   await frozen.page.waitForTimeout(1200);
   const after = await frozen.page.locator('#timer').textContent();
@@ -270,18 +245,17 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
       for (let j = 0; j < face.tiles.length; j++) {
         const b = face.tiles[j];
         if (i === j || !b || j === game.center || b.lockUntil > game.correct) continue;
-        if (a.value + b.value !== face.target) continue;
-        const A = window.koobView.tileRect(0, i);
-        const B = window.koobView.tileRect(0, j);
-        if (A && B) return { ax: A.x, ay: A.y, bx: B.x, by: B.y };
+        if (a.value + b.value === face.target) return [i, j];
       }
     }
     return null;
   });
   if (firstPair) {
-    await tipUnlock.page.touchscreen.tap(firstPair.ax, firstPair.ay);
-    await tipUnlock.page.waitForTimeout(80);
-    await tipUnlock.page.touchscreen.tap(firstPair.bx, firstPair.by);
+    for (const index of firstPair) {
+      const box = await tileCentre(tipUnlock.page, index);
+      await tipUnlock.page.touchscreen.tap(box.x, box.y);
+      await tipUnlock.page.waitForTimeout(80);
+    }
   }
   const tipShown = await tipUnlock.page.locator('#tip').waitFor({ state: 'visible', timeout: 4000 }).then(() => true).catch(() => false);
   const tipTimer = await tipUnlock.page.locator('#timer').textContent();
@@ -292,18 +266,12 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
     await tipUnlock.page.locator('#tip-ok').tap();
     await tipUnlock.page.waitForTimeout(200);
   }
-  const sockets = await tipUnlock.page.evaluate(() => window.koobView?.snapshot(window.koob.faceIndex)?.locked || document.querySelectorAll('.face.is-active .tile.locked').length);
-  const unlocked = await tipUnlock.page.evaluate(() => {
+  const sockets = await tipUnlock.page.evaluate(() => document.querySelectorAll('.face.is-active .tile.locked').length);
+  const freeIndex = await tipUnlock.page.evaluate(() => {
     const game = window.koob;
-    const face = game.face;
-    for (let i = 0; i < face.tiles.length; i++) {
-      const a = face.tiles[i];
-      if (!a || i === game.center || a.lockUntil > game.correct) continue;
-      const box = window.koobView.tileRect(game.faceIndex, i);
-      if (box) return { x: box.x, y: box.y };
-    }
-    return null;
+    return game.face.tiles.findIndex((tile, i) => tile && i !== game.center && tile.lockUntil <= game.correct);
   });
+  const unlocked = await tileCentre(tipUnlock.page, freeIndex);
   if (unlocked) await tipUnlock.page.touchscreen.tap(unlocked.x, unlocked.y);
   const selectedAfterTip = await tipUnlock.page.evaluate(() => window.koob.selected);
   if (!tipShown) fail(results, engineName + ' tip unlock', 'combo tip did not open');
@@ -340,11 +308,8 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
     await rotated.page.setViewportSize({ width, height });
     await rotated.page.waitForTimeout(250);
     const back = await pageState(rotated.page);
-    if (!before.fit?.inside || !land.fit?.inside || !back.fit?.inside) fail(results, label, 'cube cropped after rotation');
-    else if (land.scroll || back.scroll) fail(results, label, 'rotation left the page scrolling');
-    else if (Math.min(land.fit?.marginX ?? 0, land.fit?.marginY ?? 0) < 0.04 || Math.min(back.fit?.marginX ?? 0, back.fit?.marginY ?? 0) < 0.04) fail(results, label, 'cube margin too tight after rotation');
-    else if (Math.min(land.tileW, land.tileH, back.tileW, back.tileH) < 44) fail(results, label, 'tiles under 44px after rotation');
-    else if (!land.bannerVisible || !back.bannerVisible) fail(results, label, 'target banner missing after rotation');
+    const problem = layoutProblem(before) || layoutProblem(land) || layoutProblem(back);
+    if (problem) fail(results, label, problem);
     else pass(results, label);
     await rotated.context.close();
   }
