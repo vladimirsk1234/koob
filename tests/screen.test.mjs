@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeLayout, tileMetrics } from '../src/layout.js';
+import { computeLayout, tileMetrics, turnScale, turnWidth } from '../src/layout.js';
 import { chartLines, endNote, fastestAnswer } from '../src/recap.js';
 
 const screens = [
@@ -50,4 +50,19 @@ test('the run summary compares with the best run', () => {
   const lines = chartLines([[10, 50]], [[20, 100]], 300, 96);
   assert.equal(lines.current, '0.0,96.0 150.0,48.0');
   assert.equal(lines.best, '0.0,96.0 300.0,0.0');
+});
+
+test('the turning cube never gets wider than its resting face', () => {
+  for (const [from, to] of [[0, -360], [0, -90], [-90, -180], [-180, -450]]) {
+    let previous = 1;
+    for (let angle = from; angle >= to - 10; angle -= 0.5) {
+      const scale = turnScale(angle, from, to);
+      assert.ok(turnWidth(angle - from) * scale <= 1.0005, from + ' to ' + to + ' at ' + angle);
+      assert.ok(scale > 0.75 && scale <= 1);
+      assert.ok(Math.abs(scale - previous) < 0.01, 'size jumps at ' + angle);
+      previous = scale;
+    }
+    assert.ok(Math.abs(turnScale(from, from, to) - 1) < 1e-9);
+    assert.ok(Math.abs(turnScale(to, from, to) - 1) < 1e-9);
+  }
 });

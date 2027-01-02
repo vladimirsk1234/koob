@@ -1,7 +1,7 @@
 // All tunable Koob numbers live here so a later simulation pass can retune
 // the run without hunting through gameplay or UI code.
 export const CONFIG = Object.freeze({
-  version: '0.7.0',
+  version: '0.7.1',
 
   startSeconds: 120,
   timeCap: 140,
@@ -89,7 +89,6 @@ export const CONFIG = Object.freeze({
   rotateDelayMs: 350,
   rotationMs: 800,
   rotationReducedMs: 160,
-  cameraPullScale: 0.92,
   growPopMs: 420,
 
   adEveryRuns: 2,

@@ -3,7 +3,7 @@ import { CONFIG, maxBoardSizeFor, utcDateKey, dailyNumber, dailySeed, mulberry32
 import { createEffects } from './effects.js';
 import { createAudio } from './audio.js';
 import { createAds } from './ads.js';
-import { computeLayout, tileMetrics } from './layout.js';
+import { computeLayout, tileMetrics, turnScale } from './layout.js';
 import { SPECIAL_ICONS } from './icons.js';
 import { STAGE_NAMES, chartLines, endNote, fastestAnswer, readRun } from './recap.js';
 
@@ -779,9 +779,10 @@ function introAngle(t) {
   return -368 + 8 * easeOutCubic((t - 0.84) / 0.16);
 }
 
-function setYaw(degrees) {
+function setYaw(degrees, from, to) {
   cube.classList.remove('resting');
   cube.style.transform = 'translateZ(calc(var(--half) * -1)) rotateY(' + degrees + 'deg)';
+  perspective.style.transform = 'scale(' + turnScale(degrees, from, to).toFixed(4) + ')';
 }
 
 // At rest the front face is plain 2D, so numbers stay sharp and taps land exactly.
@@ -833,7 +834,7 @@ function playLoadIntro() {
     if (done) return;
     const t = Math.min(1, (now - start) / duration);
     const current = introAngle(t);
-    setYaw(current);
+    setYaw(current, 0, -360);
     syncAwayFaces(current);
     if (t < 1) requestAnimationFrame(frame);
     else {
@@ -887,10 +888,8 @@ function turn(move) {
     const eased = reduced.matches ? t : easeInOut(t);
     const overshoot = reduced.matches ? 0 : Math.sin(Math.min(1, t) * Math.PI) * -2.5;
     const current = from + (to - from) * eased + overshoot;
-    setYaw(current);
+    setYaw(current, from, to);
     syncAwayFaces(current);
-    const pull = reduced.matches ? 1 : 1 - (1 - CONFIG.cameraPullScale) * Math.sin(t * Math.PI);
-    perspective.style.transform = 'scale(' + pull + ')';
     if (t < 1) {
       requestAnimationFrame(frame);
       return;

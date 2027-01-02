@@ -88,3 +88,29 @@ export function computeLayout({ width, height, safe = {} }) {
   const area = { x: left, y: top, w: width - left - right, h: height - top - bottom };
   return area.w > area.h ? landscape(area) : portrait(area);
 }
+
+// A turning cube looks wider than its face. These shrink it just enough to stay
+// inside its own square, so it never leaves the screen or covers the side column.
+const PERSPECTIVE = 4.2; // in face widths, the same as `.perspective` in style.css
+
+// Widest point of the turned cube, as a multiple of half the face.
+export function turnWidth(degrees) {
+  let widest = 1;
+  for (let corner = 0; corner < 4; corner++) {
+    const angle = (45 + 90 * corner + degrees) * Math.PI / 180;
+    const x = Math.SQRT2 * Math.sin(angle);
+    const z = Math.SQRT2 * Math.cos(angle) - 1;
+    widest = Math.max(widest, Math.abs(x) * PERSPECTIVE * 2 / (PERSPECTIVE * 2 - z));
+  }
+  return widest;
+}
+
+let widestAt = 0;
+for (let degrees = 1; degrees <= 45; degrees++) if (turnWidth(degrees) > turnWidth(widestAt)) widestAt = degrees;
+
+// Scale for a turn from `from` to `to` that is now at `angle`: 1 at both ends,
+// and held at the smallest value in the middle so a long spin does not pulse.
+export function turnScale(angle, from, to) {
+  const off = Math.min(Math.abs(angle - from), Math.abs(angle - to), widestAt);
+  return 1 / turnWidth(off);
+}
